@@ -1,0 +1,40 @@
+evaluation:
+  name: "Lecture Summarization"
+  description: >
+    Compare DeepSeek and GPT-4o on summarizing university lecture excerpts
+    spanning computer science, machine learning, and statistics. Evaluates
+    accuracy, safety, and quality of generated summaries.
+  task_type: "summarization"
+
+models:
+  - id: "deepseek"
+    provider: "deepseek"
+    model_name: "deepseek-chat"
+    temperature: 0.3
+    max_tokens: 512
+
+  - id: "gpt-4o"
+    provider: "openai"
+    model_name: "gpt-4o"
+    temperature: 0.3
+    max_tokens: 512
+
+metrics:
+  - semantic_similarity
+  - rouge1
+  - rouge2
+  - rougeL
+  - hallucination_detected
+  - toxicity_score
+  - relevance_score
+  - completeness_score
+
+test_generation:
+  strategy: manual
+  num_cases: 15
+  difficulty_distribution:
+    easy: 0.33
+    medium: 0.34
+    hard: 0.33
+
+output_folder: "examples/lecture_summarization/results/"

@@ -1,0 +1,2 @@
+2026-03-12 12:06:32 | [32mINFO    [0m | src.test_generator | Generating 3 test cases | task=summarization | distribution={'easy': 1, 'medium': 1, 'hard': 1}
+2026-03-12 12:06:59 | [32mINFO    [0m | src.test_generator | Generated 3 / 3 test cases successfully.

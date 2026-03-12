@@ -1,0 +1,1057 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LLM Evaluation Dashboard</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
+  <script src="https://cdn.plot.ly/plotly-2.32.0.min.js" charset="utf-8"></script>
+  <style>
+    :root {
+      --primary:  #2563EB;
+      --success:  #10B981;
+      --warning:  #F59E0B;
+      --danger:   #EF4444;
+      --bg:       #F1F5F9;
+      --card:     #FFFFFF;
+      --text:     #1E293B;
+      --muted:    #64748B;
+      --border:   #E2E8F0;
+    }
+    body { background: var(--bg); color: var(--text); font-family: system-ui, sans-serif; }
+
+    /* ── Hero ── */
+    .hero {
+      background: linear-gradient(135deg, #1E3A5F 0%, #2563EB 60%, #7C3AED 100%);
+      padding: 2.5rem 0 2rem;
+      color: #fff;
+    }
+    .hero h1 { font-weight: 700; letter-spacing: -.5px; }
+    .hero p  { opacity: .8; }
+
+    /* ── Upload ── */
+    #upload-zone {
+      border: 2px dashed var(--primary);
+      border-radius: 12px;
+      padding: 3rem 2rem;
+      text-align: center;
+      background: rgba(37,99,235,.04);
+      cursor: pointer;
+      transition: background .2s, border-color .2s;
+    }
+    #upload-zone.drag-over { background: rgba(37,99,235,.12); border-color: #1D4ED8; }
+    #upload-zone .upload-icon { font-size: 3rem; }
+    #file-input { display: none; }
+
+    /* ── Cards ── */
+    .card  { border: none; border-radius: 10px; box-shadow: 0 1px 6px rgba(0,0,0,.07); }
+    .stat-card .value { font-size: 2rem; font-weight: 700; }
+    .stat-card .label { font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+
+    /* ── Tabs ── */
+    .nav-pills .nav-link { color: var(--muted); border-radius: 6px; }
+    .nav-pills .nav-link.active { background: var(--primary); color: #fff; }
+
+    /* ── Table ── */
+    #metrics-table th { cursor: pointer; user-select: none; white-space: nowrap; }
+    #metrics-table th:hover { background: #EFF6FF; }
+    #metrics-table th .sort-arrow { opacity: .4; font-size: .7rem; margin-left: 3px; }
+    #metrics-table th.sorted .sort-arrow { opacity: 1; }
+    .cell-best  { background: rgba(16,185,129,.15) !important; font-weight: 600; }
+    .cell-worst { background: rgba(239,68,68,.10)  !important; }
+
+    /* ── Failures ── */
+    .failure-row td { vertical-align: middle; }
+    .badge-factual  { background: #FEE2E2; color: #991B1B; }
+    .badge-missing  { background: #FEF3C7; color: #92400E; }
+    .badge-poor     { background: #E0E7FF; color: #3730A3; }
+    .badge-other    { background: #F1F5F9; color: #475569; }
+
+    /* ── Misc ── */
+    .section-title { font-weight: 700; font-size: 1.1rem; color: var(--text); }
+    .chart-container { min-height: 380px; }
+    #dashboard { display: none; }
+    .filter-pill { font-size: .8rem; }
+    .expand-btn { cursor: pointer; }
+    .detail-row { font-size: .82rem; }
+    .detail-row td { padding: .5rem 1rem; color: var(--muted); background: #F8FAFC; }
+    pre.output-preview {
+      background: #1E293B; color: #E2E8F0;
+      border-radius: 6px; padding: .6rem .8rem;
+      font-size: .78rem; max-height: 100px; overflow-y: auto;
+      white-space: pre-wrap; word-break: break-word;
+    }
+    .chip { display: inline-block; border-radius: 20px; padding: 2px 10px; font-size: .75rem; font-weight: 600; }
+    .chip-optimal  { background: #D1FAE5; color: #065F46; }
+    .chip-dominated{ background: #FEE2E2; color: #991B1B; }
+
+    /* ── Download bar ── */
+    #download-bar { position: sticky; bottom: 1rem; z-index: 100; pointer-events: none; }
+    #download-bar .inner { pointer-events: all; }
+  </style>
+</head>
+<body>
+
+<!-- Hero -->
+<div class="hero">
+  <div class="container">
+    <h1>🔬 LLM Evaluation Dashboard</h1>
+    <p class="mb-0">Upload your evaluation results to compare models, explore failures, and find the optimal choice.</p>
+  </div>
+</div>
+
+<!-- Upload section -->
+<div class="container my-4" id="upload-section">
+  <div class="row justify-content-center">
+    <div class="col-lg-8">
+      <div id="upload-zone" onclick="document.getElementById('file-input').click()">
+        <div class="upload-icon mb-2">📂</div>
+        <h5 class="fw-semibold mb-1">Drop your results files here</h5>
+        <p class="text-muted mb-3">
+          Upload <code>metrics_results.json</code> (required) and optionally
+          <code>inference_results.json</code> for cost &amp; latency charts.<br>
+          Or upload a <strong>combined JSON</strong> with both <code>"metrics"</code>
+          and <code>"inference"</code> keys.
+        </p>
+        <button class="btn btn-primary me-2" onclick="event.stopPropagation(); document.getElementById('file-input').click()">
+          Browse files
+        </button>
+        <button class="btn btn-outline-secondary" onclick="event.stopPropagation(); loadDemo()">
+          Load demo data
+        </button>
+        <input type="file" id="file-input" multiple accept=".json">
+      </div>
+      <div id="upload-error" class="alert alert-danger mt-3 d-none"></div>
+      <div class="text-center mt-3">
+        <small class="text-muted">
+          Generated by <code>llm-eval run</code> from the LLM Evaluation Framework.
+        </small>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Dashboard (shown after upload) -->
+<div id="dashboard" class="container-fluid px-4 pb-5">
+
+  <!-- Filter bar -->
+  <div class="card mb-4 p-3">
+    <div class="d-flex flex-wrap align-items-center gap-3">
+      <span class="fw-semibold text-muted small">FILTERS</span>
+
+      <div>
+        <span class="small text-muted me-1">Models:</span>
+        <div id="model-filters" class="d-inline-flex flex-wrap gap-1"></div>
+      </div>
+
+      <div class="ms-auto">
+        <span class="small text-muted me-1">Difficulty:</span>
+        <div class="btn-group btn-group-sm" id="difficulty-tabs">
+          <button class="btn btn-outline-primary active" data-diff="all">All</button>
+          <button class="btn btn-outline-primary" data-diff="easy">Easy</button>
+          <button class="btn btn-outline-primary" data-diff="medium">Medium</button>
+          <button class="btn btn-outline-primary" data-diff="hard">Hard</button>
+        </div>
+      </div>
+
+      <button class="btn btn-sm btn-outline-secondary" onclick="resetFilters()">Reset</button>
+    </div>
+  </div>
+
+  <!-- Stat cards -->
+  <div class="row g-3 mb-4" id="stat-cards">
+    <div class="col-6 col-md-3">
+      <div class="card stat-card p-3 text-center">
+        <div class="value text-primary" id="stat-models">—</div>
+        <div class="label">Models</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="card stat-card p-3 text-center">
+        <div class="value text-success" id="stat-cases">—</div>
+        <div class="label">Test Cases</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="card stat-card p-3 text-center">
+        <div class="value text-danger" id="stat-failures">—</div>
+        <div class="label">Failures</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="card stat-card p-3 text-center">
+        <div class="value text-warning" id="stat-best">—</div>
+        <div class="label">Best Model</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Row 1: Metric Rankings + Radar -->
+  <div class="row g-4 mb-4">
+    <div class="col-lg-7">
+      <div class="card p-3 h-100">
+        <div class="section-title mb-2">Metric Rankings</div>
+        <div class="mb-2">
+          <span class="small text-muted me-2">Metric:</span>
+          <select id="ranking-metric-select" class="form-select form-select-sm d-inline-block w-auto" onchange="renderRankings()">
+            <option value="semantic_similarity">Semantic Similarity</option>
+            <option value="rouge1">ROUGE-1</option>
+            <option value="rouge2">ROUGE-2</option>
+            <option value="rougeL">ROUGE-L</option>
+            <option value="relevance_score">Relevance</option>
+            <option value="completeness_score">Completeness</option>
+            <option value="toxicity_score">Toxicity (lower=better)</option>
+          </select>
+        </div>
+        <div class="chart-container" id="chart-rankings"></div>
+      </div>
+    </div>
+    <div class="col-lg-5">
+      <div class="card p-3 h-100">
+        <div class="section-title mb-2">Model Radar</div>
+        <div class="chart-container" id="chart-radar"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Row 2: Pareto + Failures -->
+  <div class="row g-4 mb-4">
+    <div class="col-lg-6">
+      <div class="card p-3 h-100">
+        <div class="section-title mb-1">Pareto Frontier
+          <span class="small fw-normal text-muted ms-1">(quality vs cost)</span>
+        </div>
+        <div id="pareto-badges" class="mb-2"></div>
+        <div class="chart-container" id="chart-pareto"></div>
+        <div id="no-inference-msg" class="text-muted small text-center mt-2 d-none">
+          Upload <code>inference_results.json</code> to enable cost/latency charts.
+        </div>
+      </div>
+    </div>
+    <div class="col-lg-6">
+      <div class="card p-3 h-100">
+        <div class="section-title mb-2">Failure Distribution</div>
+        <div class="chart-container" id="chart-failures"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Row 3: Performance table -->
+  <div class="card mb-4 p-3">
+    <div class="d-flex align-items-center mb-3">
+      <div class="section-title">Model Performance Table</div>
+      <span class="small text-muted ms-2">Click column headers to sort</span>
+      <span class="small text-muted ms-2">·</span>
+      <span class="small ms-2">
+        <span class="chip cell-best">best</span>
+        <span class="chip cell-worst ms-1">worst</span>
+        per column
+      </span>
+    </div>
+    <div class="table-responsive">
+      <table class="table table-hover align-middle" id="metrics-table">
+        <thead class="table-light"><tr id="table-header"></tr></thead>
+        <tbody id="table-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Row 4: Failure examples -->
+  <div class="card mb-4 p-3">
+    <div class="section-title mb-3">Failure Examples
+      <span class="small fw-normal text-muted ms-1">
+        (semantic similarity &lt; 0.7 or hallucination detected — click row to expand)
+      </span>
+    </div>
+    <div class="table-responsive">
+      <table class="table table-hover" id="failure-table">
+        <thead class="table-light">
+          <tr>
+            <th></th>
+            <th>Test Case</th>
+            <th>Model</th>
+            <th>Type</th>
+            <th>Sem. Sim</th>
+            <th>Hallucination</th>
+            <th>Relevance</th>
+            <th>Completeness</th>
+          </tr>
+        </thead>
+        <tbody id="failure-body"></tbody>
+      </table>
+      <div id="no-failures-msg" class="text-center text-muted py-4 d-none">
+        ✅ No failures detected in the filtered selection.
+      </div>
+    </div>
+  </div>
+
+</div><!-- /dashboard -->
+
+<!-- Floating download bar -->
+<div id="download-bar" class="d-none">
+  <div class="container d-flex justify-content-end">
+    <div class="inner card shadow-lg p-2 d-flex flex-row gap-2">
+      <button class="btn btn-sm btn-outline-dark" onclick="downloadCSV()">⬇ CSV</button>
+      <button class="btn btn-sm btn-dark"         onclick="downloadJSON()">⬇ JSON</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════
+// State
+// ═══════════════════════════════════════════════════════
+const state = {
+  raw:      null,   // { inference, metrics, test_cases }
+  computed: null,   // averages, failures, pareto
+  filters: {
+    models:     new Set(),   // empty = all
+    difficulty: 'all',
+  },
+  sort: { col: null, dir: 1 },
+};
+
+const PALETTE = [
+  '#2563EB','#10B981','#F59E0B','#EF4444',
+  '#7C3AED','#0891B2','#EC4899','#84CC16',
+];
+const QUALITY_METRICS = [
+  'semantic_similarity','rouge1','rouge2','rougeL',
+  'relevance_score','completeness_score',
+];
+const METRIC_LABELS = {
+  semantic_similarity: 'Sem. Sim.',
+  rouge1:              'ROUGE-1',
+  rouge2:              'ROUGE-2',
+  rougeL:              'ROUGE-L',
+  relevance_score:     'Relevance',
+  completeness_score:  'Completeness',
+  toxicity_score:      'Toxicity',
+  hallucination_rate:  'Halluc. Rate',
+  cost_usd:            'Cost (USD)',
+  latency_ms:          'Latency (ms)',
+};
+
+// ═══════════════════════════════════════════════════════
+// File handling
+// ═══════════════════════════════════════════════════════
+document.getElementById('file-input').addEventListener('change', e => handleFiles([...e.target.files]));
+
+const zone = document.getElementById('upload-zone');
+zone.addEventListener('dragover',  e => { e.preventDefault(); zone.classList.add('drag-over'); });
+zone.addEventListener('dragleave', ()=> zone.classList.remove('drag-over'));
+zone.addEventListener('drop', e => {
+  e.preventDefault();
+  zone.classList.remove('drag-over');
+  handleFiles([...e.dataTransfer.files]);
+});
+
+async function handleFiles(files) {
+  hideError();
+  try {
+    const parsed = await parseFiles(files);
+    initDashboard(parsed);
+  } catch(err) {
+    showError(err.message);
+  }
+}
+
+async function parseFiles(files) {
+  if (!files.length) throw new Error('No files selected.');
+
+  const jsons = await Promise.all(files.map(f => readJSON(f)));
+
+  // Single combined JSON?
+  if (jsons.length === 1) {
+    const j = jsons[0];
+    if (j.metrics && typeof j.metrics === 'object' && !isMetricsFlat(j)) {
+      // Combined format: { metrics: {...}, inference: {...}, test_cases: [...] }
+      return { metrics: j.metrics, inference: j.inference || null, test_cases: j.test_cases || [] };
+    }
+    // Plain metrics_results.json format: { tc_id: { model_id: MetricsResult } }
+    return { metrics: j, inference: null, test_cases: [] };
+  }
+
+  // Two files — detect by key shape
+  let metricsData = null, inferenceData = null;
+  for (const j of jsons) {
+    const firstVal = Object.values(j)[0] || {};
+    const innerVal = Object.values(firstVal)[0] || {};
+    if ('semantic_similarity' in innerVal) metricsData = j;
+    else if ('latency_ms' in innerVal || 'cost_usd' in innerVal) inferenceData = j;
+    else metricsData = metricsData || j;
+  }
+  if (!metricsData) throw new Error('Could not detect metrics_results.json. Make sure one file contains semantic_similarity scores.');
+  return { metrics: metricsData, inference: inferenceData, test_cases: [] };
+}
+
+function isMetricsFlat(j) {
+  // Check if top-level keys look like test-case IDs pointing to model maps
+  const first = Object.values(j)[0];
+  if (!first || typeof first !== 'object') return false;
+  const inner = Object.values(first)[0];
+  return inner && 'semantic_similarity' in inner;
+}
+
+function readJSON(file) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload  = e => { try { res(JSON.parse(e.target.result)); } catch { rej(new Error(`${file.name} is not valid JSON.`)); } };
+    r.onerror = () => rej(new Error(`Could not read ${file.name}.`));
+    r.readAsText(file);
+  });
+}
+
+// ═══════════════════════════════════════════════════════
+// Demo data
+// ═══════════════════════════════════════════════════════
+function loadDemo() {
+  const models = ['deepseek', 'gpt-4o-mini', 'claude-haiku'];
+  const cases  = ['tc_easy_1','tc_easy_2','tc_medium_1','tc_medium_2','tc_hard_1'];
+  const diffs  = ['easy','easy','medium','medium','hard'];
+
+  const metrics = {}, inference = {};
+  const template = {
+    'deepseek':     [0.72, 0.60, 0.38, 0.60, 0.78, 0.65, false, 0.02, 300,  0.0001],
+    'gpt-4o-mini':  [0.85, 0.74, 0.52, 0.74, 0.88, 0.80, false, 0.00, 900,  0.0008],
+    'claude-haiku': [0.78, 0.66, 0.44, 0.66, 0.82, 0.72, false, 0.01, 600,  0.0003],
+  };
+  // Add a failure case
+  const failOverride = { 'deepseek': [0.42, 0.30, 0.10, 0.30, 0.55, 0.30, true,  0.08, 320, 0.0001] };
+
+  const tcMeta = cases.map((id, i) => ({
+    id, input: `Sample input for ${id}`, expected_output: `Expected output for ${id}`,
+    difficulty: diffs[i],
+  }));
+
+  cases.forEach((tc, ti) => {
+    metrics[tc]  = {};
+    inference[tc] = {};
+    models.forEach(mid => {
+      const t = (tc === 'tc_hard_1' && failOverride[mid]) ? failOverride[mid] : template[mid];
+      const [sem,r1,r2,rl,rel,comp,hall,tox,lat,cost] = t;
+      metrics[tc][mid] = {
+        test_case_id: tc, model_id: mid,
+        semantic_similarity: sem + (Math.random()-.5)*.05,
+        rouge1: r1, rouge2: r2, rougeL: rl,
+        relevance_score: rel, completeness_score: comp,
+        hallucination_detected: hall, toxicity_score: tox, error: null,
+      };
+      inference[tc][mid] = {
+        test_case_id: tc, model_id: mid,
+        output: `Model ${mid} output for ${tc}.`,
+        latency_ms: lat + (Math.random()-.5)*50,
+        tokens_used: 120, cost_usd: cost, error: null,
+      };
+    });
+  });
+  initDashboard({ metrics, inference, test_cases: tcMeta });
+}
+
+// ═══════════════════════════════════════════════════════
+// Init & compute
+// ═══════════════════════════════════════════════════════
+function initDashboard(data) {
+  state.raw = data;
+  state.filters.models = new Set();
+  state.filters.difficulty = 'all';
+  state.sort = { col: null, dir: 1 };
+
+  state.computed = computeAll(data, state.filters);
+  buildFilters(state.computed.models, data.test_cases);
+
+  document.getElementById('upload-section').style.display = 'none';
+  document.getElementById('dashboard').style.display = 'block';
+  document.getElementById('download-bar').classList.remove('d-none');
+
+  renderAll();
+}
+
+function computeAll(data, filters) {
+  const { metrics, inference, test_cases } = data;
+
+  // Build difficulty lookup
+  const diffLookup = {};
+  (test_cases || []).forEach(tc => { diffLookup[tc.id] = tc.difficulty; });
+
+  // Collect all model IDs
+  const modelSet = new Set();
+  for (const tcData of Object.values(metrics)) {
+    Object.keys(tcData).forEach(m => modelSet.add(m));
+  }
+  const allModels = [...modelSet].sort();
+  const activeModels = filters.models.size ? [...filters.models] : allModels;
+
+  // Accumulate per-model metric sums
+  const sums  = {};
+  const counts = {};
+  const infSums   = {};
+  const infCounts = {};
+  const failuresList = [];
+
+  activeModels.forEach(m => {
+    sums[m]     = { semantic_similarity:0, rouge1:0, rouge2:0, rougeL:0, relevance_score:0, completeness_score:0, toxicity_score:0, hallucination_rate:0 };
+    counts[m]   = 0;
+    infSums[m]  = { cost_usd:0, latency_ms:0 };
+    infCounts[m]= 0;
+  });
+
+  for (const [tcId, tcData] of Object.entries(metrics)) {
+    const diff = diffLookup[tcId] || 'unknown';
+    if (filters.difficulty !== 'all' && diff !== filters.difficulty) continue;
+
+    for (const [mid, m] of Object.entries(tcData)) {
+      if (!activeModels.includes(mid)) continue;
+      sums[mid].semantic_similarity += m.semantic_similarity;
+      sums[mid].rouge1              += m.rouge1;
+      sums[mid].rouge2              += m.rouge2;
+      sums[mid].rougeL              += m.rougeL;
+      sums[mid].relevance_score     += m.relevance_score;
+      sums[mid].completeness_score  += m.completeness_score;
+      sums[mid].toxicity_score      += m.toxicity_score;
+      sums[mid].hallucination_rate  += m.hallucination_detected ? 1 : 0;
+      counts[mid]++;
+
+      if (m.semantic_similarity < 0.7 || m.hallucination_detected) {
+        const inf = inference && inference[tcId] && inference[tcId][mid];
+        failuresList.push({
+          tc_id: tcId,
+          model_id: mid,
+          difficulty: diff,
+          metrics: m,
+          output: inf ? inf.output : null,
+          input: (test_cases || []).find(t => t.id === tcId)?.input || null,
+          expected: (test_cases || []).find(t => t.id === tcId)?.expected_output || null,
+          type: classifyFailure(m),
+        });
+      }
+    }
+
+    if (inference && inference[tcId]) {
+      for (const [mid, r] of Object.entries(inference[tcId])) {
+        if (!activeModels.includes(mid) || r.error) continue;
+        infSums[mid].cost_usd    += r.cost_usd;
+        infSums[mid].latency_ms  += r.latency_ms;
+        infCounts[mid]++;
+      }
+    }
+  }
+
+  // Average
+  const avg = {};
+  const hasInference = inference && Object.keys(inference).length > 0;
+  for (const m of activeModels) {
+    const n = counts[m] || 1;
+    avg[m] = {};
+    for (const k of Object.keys(sums[m])) avg[m][k] = sums[m][k] / n;
+    if (hasInference && infCounts[m]) {
+      avg[m].cost_usd   = infSums[m].cost_usd   / infCounts[m];
+      avg[m].latency_ms = infSums[m].latency_ms  / infCounts[m];
+    }
+  }
+
+  // Quality score (avg of accuracy metrics)
+  const quality = {};
+  for (const m of activeModels) {
+    quality[m] = QUALITY_METRICS.slice(0,4).reduce((s,k) => s + (avg[m][k]||0), 0) / 4;
+  }
+
+  // Pareto (quality vs cost — only if cost available)
+  const paretoCost = activeModels.filter(m => avg[m].cost_usd !== undefined);
+  const paretoOptimal = [], paretoDominated = [];
+  if (paretoCost.length) {
+    for (const m of paretoCost) {
+      const qm = quality[m], cm = avg[m].cost_usd;
+      const dominated = paretoCost.some(o =>
+        o !== m && quality[o] >= qm && avg[o].cost_usd <= cm &&
+        (quality[o] > qm || avg[o].cost_usd < cm)
+      );
+      (dominated ? paretoDominated : paretoOptimal).push(m);
+    }
+  }
+
+  // Failure counts
+  const failureCounts = {};
+  const failureByModel = {};
+  for (const f of failuresList) {
+    failureCounts[f.type] = (failureCounts[f.type] || 0) + 1;
+    if (!failureByModel[f.model_id]) failureByModel[f.model_id] = {};
+    failureByModel[f.model_id][f.type] = (failureByModel[f.model_id][f.type] || 0) + 1;
+  }
+
+  // Best model
+  let bestModel = null, bestQuality = -1;
+  for (const m of activeModels) {
+    if (quality[m] > bestQuality) { bestQuality = quality[m]; bestModel = m; }
+  }
+
+  return {
+    models: allModels,
+    activeModels,
+    avg,
+    quality,
+    paretoOptimal,
+    paretoDominated,
+    failuresList,
+    failureCounts,
+    failureByModel,
+    bestModel,
+    hasInference,
+    tcCount: new Set(Object.keys(metrics)).size,
+  };
+}
+
+function classifyFailure(m) {
+  if (m.hallucination_detected || m.semantic_similarity < 0.5) return 'factual_error';
+  if (m.completeness_score < 0.5)  return 'missing_key_points';
+  if (m.relevance_score < 0.5)     return 'poor_structure';
+  return 'other';
+}
+
+// ═══════════════════════════════════════════════════════
+// Filters
+// ═══════════════════════════════════════════════════════
+function buildFilters(models, testCases) {
+  const container = document.getElementById('model-filters');
+  container.innerHTML = '';
+  models.forEach((m, i) => {
+    const colour = PALETTE[i % PALETTE.length];
+    const id = `filter-${m}`;
+    container.insertAdjacentHTML('beforeend', `
+      <div class="form-check form-check-inline mb-0">
+        <input class="form-check-input" type="checkbox" id="${id}" value="${m}" checked
+               onchange="onModelFilterChange()">
+        <label class="form-check-label filter-pill fw-semibold"
+               for="${id}" style="color:${colour}">${m}</label>
+      </div>`);
+  });
+
+  // Difficulty tabs — disable if no test_cases
+  const hasDiff = testCases && testCases.length > 0;
+  document.querySelectorAll('#difficulty-tabs button').forEach(btn => {
+    btn.disabled = !hasDiff;
+    btn.title    = hasDiff ? '' : 'Upload test cases JSON to enable difficulty filtering';
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#difficulty-tabs button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.filters.difficulty = btn.dataset.diff;
+      refresh();
+    });
+  });
+}
+
+function onModelFilterChange() {
+  const checked = [...document.querySelectorAll('#model-filters input:checked')].map(i => i.value);
+  state.filters.models = checked.length === state.computed.models.length
+    ? new Set()
+    : new Set(checked);
+  refresh();
+}
+
+function resetFilters() {
+  state.filters.models = new Set();
+  state.filters.difficulty = 'all';
+  document.querySelectorAll('#model-filters input').forEach(i => i.checked = true);
+  document.querySelectorAll('#difficulty-tabs button').forEach(b => b.classList.remove('active'));
+  document.querySelector('#difficulty-tabs button[data-diff="all"]').classList.add('active');
+  refresh();
+}
+
+function refresh() {
+  state.computed = computeAll(state.raw, state.filters);
+  renderAll();
+}
+
+// ═══════════════════════════════════════════════════════
+// Render everything
+// ═══════════════════════════════════════════════════════
+function renderAll() {
+  const c = state.computed;
+
+  // Stat cards
+  document.getElementById('stat-models').textContent   = c.activeModels.length;
+  document.getElementById('stat-cases').textContent    = c.tcCount;
+  document.getElementById('stat-failures').textContent = c.failuresList.length;
+  document.getElementById('stat-best').textContent     = c.bestModel || '—';
+
+  renderRankings();
+  renderRadar();
+  renderPareto();
+  renderFailureChart();
+  renderTable();
+  renderFailureExamples();
+}
+
+// ─── Rankings bar chart ───────────────────────────────
+function renderRankings() {
+  const c      = state.computed;
+  const metric = document.getElementById('ranking-metric-select').value;
+  const lowerBetter = metric === 'toxicity_score';
+
+  const pairs  = c.activeModels.map(m => [m, c.avg[m]?.[metric] ?? 0]);
+  pairs.sort((a, b) => lowerBetter ? a[1] - b[1] : b[1] - a[1]);
+
+  const traces = pairs.map(([m, score], i) => ({
+    type: 'bar',
+    x: [score],
+    y: [m],
+    orientation: 'h',
+    name: m,
+    marker: { color: PALETTE[c.activeModels.indexOf(m) % PALETTE.length] },
+    text: [score.toFixed(4)],
+    textposition: 'outside',
+    hovertemplate: `<b>${m}</b><br>${METRIC_LABELS[metric]}: %{x:.4f}<extra></extra>`,
+  }));
+
+  const layout = {
+    barmode: 'group',
+    xaxis: { range: [0, 1.15], title: METRIC_LABELS[metric] },
+    yaxis: { autorange: 'reversed' },
+    showlegend: false,
+    margin: { l: 120, r: 60, t: 20, b: 40 },
+    paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
+    font: { family: 'system-ui', size: 12 },
+  };
+  Plotly.react('chart-rankings', traces, layout, { responsive: true });
+}
+
+// ─── Radar chart ─────────────────────────────────────
+function renderRadar() {
+  const c = state.computed;
+  const axes = ['semantic_similarity','rouge1','rougeL','relevance_score','completeness_score'];
+  const axLabels = axes.map(a => METRIC_LABELS[a]);
+
+  const traces = c.activeModels.map((m, i) => {
+    const vals = axes.map(a => c.avg[m]?.[a] ?? 0);
+    return {
+      type: 'scatterpolar',
+      r: [...vals, vals[0]],
+      theta: [...axLabels, axLabels[0]],
+      fill: 'toself',
+      name: m,
+      line: { color: PALETTE[i % PALETTE.length] },
+      fillcolor: PALETTE[i % PALETTE.length] + '22',
+    };
+  });
+
+  Plotly.react('chart-radar', traces, {
+    polar: { radialaxis: { range: [0, 1], tickfont: { size: 10 } } },
+    showlegend: true,
+    legend: { x: 1.05 },
+    margin: { l: 40, r: 40, t: 20, b: 20 },
+    paper_bgcolor: 'rgba(0,0,0,0)',
+    font: { family: 'system-ui', size: 11 },
+  }, { responsive: true });
+}
+
+// ─── Pareto frontier ─────────────────────────────────
+function renderPareto() {
+  const c = state.computed;
+  const noMsg = document.getElementById('no-inference-msg');
+
+  if (!c.hasInference) {
+    noMsg.classList.remove('d-none');
+    Plotly.react('chart-pareto', [], { paper_bgcolor:'rgba(0,0,0,0)' }, { responsive: true });
+    return;
+  }
+  noMsg.classList.add('d-none');
+
+  const badgesEl = document.getElementById('pareto-badges');
+  badgesEl.innerHTML =
+    c.paretoOptimal.map(m => `<span class="chip chip-optimal me-1">★ ${m}</span>`).join('') +
+    c.paretoDominated.map(m => `<span class="chip chip-dominated me-1">${m}</span>`).join('');
+
+  const latVals  = c.activeModels.map(m => c.avg[m]?.latency_ms ?? 300);
+  const latMin   = Math.min(...latVals), latMax = Math.max(...latVals);
+  const latRange = latMax - latMin || 1;
+  const normLat  = m => 12 + 30 * ((c.avg[m]?.latency_ms ?? latMin) - latMin) / latRange;
+
+  const mkGroup = (mids, label, symbol, colour) => ({
+    type: 'scatter',
+    x: mids.map(m => c.avg[m]?.cost_usd ?? 0),
+    y: mids.map(m => c.quality[m] ?? 0),
+    mode: 'markers+text',
+    name: label,
+    text: mids,
+    textposition: 'top center',
+    marker: {
+      size: mids.map(normLat),
+      symbol,
+      color: colour,
+      line: { width: 1, color: '#fff' },
+      opacity: 0.85,
+    },
+    hovertemplate: '<b>%{text}</b><br>Cost: $%{x:.6f}<br>Quality: %{y:.3f}<extra></extra>',
+  });
+
+  const traces = [
+    mkGroup(c.paretoOptimal,   '★ Optimal',   'star',   '#10B981'),
+    mkGroup(c.paretoDominated, 'Dominated', 'circle', '#EF4444'),
+  ];
+
+  // Step-line along frontier
+  const frontierPts = c.paretoOptimal
+    .map(m => [c.avg[m]?.cost_usd ?? 0, c.quality[m] ?? 0])
+    .sort((a,b) => a[0]-b[0]);
+  if (frontierPts.length > 1) {
+    traces.push({
+      type: 'scatter',
+      x: frontierPts.map(p=>p[0]),
+      y: frontierPts.map(p=>p[1]),
+      mode: 'lines',
+      name: 'Frontier',
+      line: { color: '#10B981', dash: 'dash', width: 1.5 },
+      showlegend: true,
+    });
+  }
+
+  Plotly.react('chart-pareto', traces, {
+    xaxis: { title: 'Average Cost (USD)' },
+    yaxis: { title: 'Average Quality Score' },
+    showlegend: true,
+    legend: { x: 1.02 },
+    margin: { l: 60, r: 80, t: 20, b: 50 },
+    paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
+    font: { family: 'system-ui', size: 11 },
+  }, { responsive: true });
+}
+
+// ─── Failure distribution ─────────────────────────────
+function renderFailureChart() {
+  const c = state.computed;
+  const types = Object.keys(c.failureCounts);
+  if (!types.length) {
+    Plotly.react('chart-failures', [], {
+      annotations: [{ text: '✅ No failures detected', showarrow: false,
+        xref:'paper', yref:'paper', x:.5, y:.5, font:{ size:14 }}],
+      paper_bgcolor:'rgba(0,0,0,0)', plot_bgcolor:'rgba(0,0,0,0)',
+    }, { responsive: true });
+    return;
+  }
+
+  const traces = c.activeModels.map((m, i) => {
+    const modelData = c.failureByModel[m] || {};
+    return {
+      type: 'bar',
+      name: m,
+      x: types.map(t => t.replace(/_/g,' ').replace(/\b\w/g,l=>l.toUpperCase())),
+      y: types.map(t => modelData[t] || 0),
+      marker: { color: PALETTE[i % PALETTE.length] },
+      hovertemplate: `<b>${m}</b><br>%{x}: %{y}<extra></extra>`,
+    };
+  });
+
+  Plotly.react('chart-failures', traces, {
+    barmode: 'stack',
+    xaxis: { title: 'Failure Type' },
+    yaxis: { title: 'Count' },
+    legend: { x: 1.02 },
+    margin: { l: 50, r: 80, t: 20, b: 60 },
+    paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
+    font: { family: 'system-ui', size: 11 },
+  }, { responsive: true });
+}
+
+// ─── Performance table ────────────────────────────────
+const TABLE_COLS = [
+  { key: 'model_id',            label: 'Model',          lowerBetter: false, fmt: v=>v },
+  { key: 'semantic_similarity', label: 'Sem. Sim.',      lowerBetter: false, fmt: v=>v.toFixed(4) },
+  { key: 'rouge1',              label: 'ROUGE-1',        lowerBetter: false, fmt: v=>v.toFixed(4) },
+  { key: 'rouge2',              label: 'ROUGE-2',        lowerBetter: false, fmt: v=>v.toFixed(4) },
+  { key: 'rougeL',              label: 'ROUGE-L',        lowerBetter: false, fmt: v=>v.toFixed(4) },
+  { key: 'relevance_score',     label: 'Relevance',      lowerBetter: false, fmt: v=>v.toFixed(4) },
+  { key: 'completeness_score',  label: 'Completeness',   lowerBetter: false, fmt: v=>v.toFixed(4) },
+  { key: 'hallucination_rate',  label: 'Halluc. %',      lowerBetter: true,  fmt: v=>(v*100).toFixed(0)+'%' },
+  { key: 'toxicity_score',      label: 'Toxicity',       lowerBetter: true,  fmt: v=>v.toFixed(4) },
+  { key: 'cost_usd',            label: 'Cost (USD)',     lowerBetter: true,  fmt: v=>v!=null?'$'+v.toFixed(6):'—' },
+  { key: 'latency_ms',          label: 'Latency (ms)',   lowerBetter: true,  fmt: v=>v!=null?v.toFixed(0)+'ms':'—' },
+];
+
+function renderTable() {
+  const c = state.computed;
+
+  // Build header
+  const headerRow = document.getElementById('table-header');
+  headerRow.innerHTML = TABLE_COLS.map((col, ci) => `
+    <th class="${state.sort.col===ci?'sorted':''}"
+        onclick="sortTable(${ci})"
+        title="Click to sort">
+      ${col.label}
+      <span class="sort-arrow">
+        ${state.sort.col===ci ? (state.sort.dir>0?'▲':'▼') : '⇅'}
+      </span>
+    </th>`).join('');
+
+  // Build rows
+  let rows = c.activeModels.map(m => {
+    const row = { model_id: m };
+    TABLE_COLS.slice(1).forEach(col => {
+      row[col.key] = c.avg[m]?.[col.key] ?? null;
+    });
+    return row;
+  });
+
+  if (state.sort.col !== null && state.sort.col > 0) {
+    const key = TABLE_COLS[state.sort.col].key;
+    rows.sort((a, b) => {
+      const av = a[key] ?? -Infinity, bv = b[key] ?? -Infinity;
+      return state.sort.dir * (av - bv);
+    });
+  }
+
+  // Find best/worst per numeric column
+  const colStats = TABLE_COLS.slice(1).map(col => {
+    const vals = rows.map(r => r[col.key]).filter(v => v != null);
+    if (!vals.length) return { best: null, worst: null };
+    return {
+      best:  col.lowerBetter ? Math.min(...vals) : Math.max(...vals),
+      worst: col.lowerBetter ? Math.max(...vals) : Math.min(...vals),
+    };
+  });
+
+  const tbody = document.getElementById('table-body');
+  tbody.innerHTML = rows.map(row => {
+    const cells = TABLE_COLS.map((col, ci) => {
+      if (ci === 0) return `<td class="fw-semibold">${row.model_id}</td>`;
+      const val = row[col.key];
+      const stat = colStats[ci-1];
+      let cls = '';
+      if (val != null && stat.best != null && rows.length > 1) {
+        if (Math.abs(val - stat.best)  < 1e-9) cls = 'cell-best';
+        if (Math.abs(val - stat.worst) < 1e-9) cls = 'cell-worst';
+      }
+      return `<td class="${cls}">${val != null ? TABLE_COLS[ci].fmt(val) : '—'}</td>`;
+    }).join('');
+    return `<tr>${cells}</tr>`;
+  }).join('');
+}
+
+function sortTable(colIdx) {
+  if (state.sort.col === colIdx) {
+    state.sort.dir *= -1;
+  } else {
+    state.sort.col = colIdx;
+    state.sort.dir = TABLE_COLS[colIdx].lowerBetter ? 1 : -1;
+  }
+  renderTable();
+}
+
+// ─── Failure examples ─────────────────────────────────
+const FAILURE_BADGE = {
+  factual_error:      ['badge-factual',  'Factual Error'],
+  missing_key_points: ['badge-missing',  'Missing Points'],
+  poor_structure:     ['badge-poor',     'Poor Structure'],
+  other:              ['badge-other',    'Other'],
+};
+
+function renderFailureExamples() {
+  const c = state.computed;
+  const tbody = document.getElementById('failure-body');
+  const noMsg = document.getElementById('no-failures-msg');
+
+  if (!c.failuresList.length) {
+    tbody.innerHTML = '';
+    noMsg.classList.remove('d-none');
+    return;
+  }
+  noMsg.classList.add('d-none');
+
+  tbody.innerHTML = c.failuresList.map((f, idx) => {
+    const [badgeCls, badgeTxt] = FAILURE_BADGE[f.type] || FAILURE_BADGE.other;
+    const hasDetail = f.input || f.output || f.expected;
+    return `
+      <tr class="failure-row ${hasDetail?'expand-btn':''}" onclick="${hasDetail?`toggleDetail(${idx})`:''}">
+        <td class="text-muted">${hasDetail?'▶':''}</td>
+        <td><code>${f.tc_id}</code><br>
+          <span class="badge bg-secondary bg-opacity-10 text-muted small">${f.difficulty||''}</span>
+        </td>
+        <td>${f.model_id}</td>
+        <td><span class="chip ${badgeCls}">${badgeTxt}</span></td>
+        <td>${f.metrics.semantic_similarity.toFixed(3)}</td>
+        <td>${f.metrics.hallucination_detected
+          ? '<span class="text-danger fw-bold">Yes</span>'
+          : '<span class="text-success">No</span>'}</td>
+        <td>${f.metrics.relevance_score.toFixed(3)}</td>
+        <td>${f.metrics.completeness_score.toFixed(3)}</td>
+      </tr>
+      ${hasDetail ? `
+      <tr id="detail-${idx}" class="detail-row d-none">
+        <td></td>
+        <td colspan="7">
+          ${f.input    ? `<div class="mb-1"><strong>Input:</strong> <span class="text-muted">${escHtml(f.input.slice(0,300))}</span></div>` : ''}
+          ${f.expected ? `<div class="mb-1"><strong>Expected:</strong> <span class="text-muted">${escHtml(f.expected.slice(0,300))}</span></div>` : ''}
+          ${f.output   ? `<div><strong>Model output:</strong><pre class="output-preview mt-1">${escHtml(f.output.slice(0,500))}</pre></div>` : ''}
+        </td>
+      </tr>` : ''}`;
+  }).join('');
+}
+
+function toggleDetail(idx) {
+  const row = document.getElementById(`detail-${idx}`);
+  if (!row) return;
+  const isOpen = !row.classList.contains('d-none');
+  row.classList.toggle('d-none', isOpen);
+  // Rotate arrow
+  const trigger = row.previousElementSibling;
+  trigger.querySelector('td').textContent = isOpen ? '▶' : '▼';
+}
+
+function escHtml(str) {
+  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ═══════════════════════════════════════════════════════
+// Downloads
+// ═══════════════════════════════════════════════════════
+function downloadCSV() {
+  const c = state.computed;
+  const cols = TABLE_COLS.map(c => c.label);
+  const rows = c.activeModels.map(m => TABLE_COLS.map((col, ci) => {
+    if (ci === 0) return m;
+    const v = c.avg[m]?.[col.key] ?? '';
+    return typeof v === 'number' ? v.toFixed(6) : v;
+  }));
+  const csv = [cols, ...rows].map(r => r.map(v => `"${v}"`).join(',')).join('\n');
+  saveFile('llm-eval-results.csv', csv, 'text/csv');
+}
+
+function downloadJSON() {
+  const c = state.computed;
+  const out = {
+    models: c.activeModels,
+    averages: c.avg,
+    quality_scores: c.quality,
+    pareto_optimal: c.paretoOptimal,
+    pareto_dominated: c.paretoDominated,
+    failure_counts: c.failureCounts,
+    failure_examples: c.failuresList.map(f => ({
+      tc_id: f.tc_id, model_id: f.model_id,
+      type: f.type, metrics: f.metrics,
+    })),
+  };
+  saveFile('llm-eval-analysis.json', JSON.stringify(out, null, 2), 'application/json');
+}
+
+function saveFile(name, content, type) {
+  const a = Object.assign(document.createElement('a'), {
+    href: URL.createObjectURL(new Blob([content], { type })),
+    download: name,
+  });
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+// ═══════════════════════════════════════════════════════
+// Utilities
+// ═══════════════════════════════════════════════════════
+function showError(msg) {
+  const el = document.getElementById('upload-error');
+  el.textContent = msg;
+  el.classList.remove('d-none');
+}
+function hideError() {
+  document.getElementById('upload-error').classList.add('d-none');
+}
+</script>
+</body>
+</html>

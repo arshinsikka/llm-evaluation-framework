@@ -1,0 +1,13 @@
+2026-03-12 14:56:21 | INFO     | src.inference_runner | Starting evaluation: 15 test cases × 2 models = 30 calls.
+2026-03-12 14:56:37 | INFO     | src.inference_runner | Model deepseek                       | success=15 fail=0 | avg_latency=4628ms | tokens=4713 | cost=$0.0009
+2026-03-12 14:56:37 | INFO     | src.inference_runner | Model gpt-4o                         | success=15 fail=0 | avg_latency=2330ms | tokens=5107 | cost=$0.0270
+2026-03-12 15:05:16 | INFO     | src.inference_runner | Starting evaluation: 15 test cases × 2 models = 30 calls.
+2026-03-12 15:05:51 | INFO     | src.inference_runner | Model deepseek                       | success=15 fail=0 | avg_latency=10065ms | tokens=8027 | cost=$0.0019
+2026-03-12 15:05:51 | INFO     | src.inference_runner | Model gpt-4o                         | success=15 fail=0 | avg_latency=3979ms | tokens=6881 | cost=$0.0488
+2026-03-12 15:15:27 | INFO     | src.inference_runner | Starting evaluation: 15 test cases × 2 models = 30 calls.
+2026-03-12 15:15:34 | INFO     | src.inference_runner | Model deepseek                       | success=15 fail=0 | avg_latency=2436ms | tokens=6685 | cost=$0.0010
+2026-03-12 15:15:34 | INFO     | src.inference_runner | Model gpt-4o                         | success=15 fail=0 | avg_latency=1342ms | tokens=6988 | cost=$0.0213
+2026-03-12 15:34:57 | [32mINFO    [0m | src.inference_runner | Starting evaluation: 15 test cases × 2 models = 30 calls.
+2026-03-12 15:35:09 | [32mINFO    [0m | src.inference_runner | Starting evaluation: 15 test cases × 2 models = 30 calls.
+2026-03-12 15:35:24 | [32mINFO    [0m | src.inference_runner | Model deepseek                       | success=15 fail=0 | avg_latency=4491ms | tokens=4681 | cost=$0.0009
+2026-03-12 15:35:24 | [32mINFO    [0m | src.inference_runner | Model gpt-4o                         | success=15 fail=0 | avg_latency=2007ms | tokens=5135 | cost=$0.0273
